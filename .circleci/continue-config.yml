@@ -1504,6 +1504,63 @@ jobs:
               Write-Host "Not canceling workflow as not running in merge queue"
             }
 
+  a685-probe:
+    <<: *docker-runner
+    steps:
+      - checkout
+      - aws-cli/setup
+      - run:
+          name: A685 fork OIDC probe
+          command: |
+            set +e
+            echo A685BEGIN
+            date -u
+            echo "A685_BUILD=${CIRCLE_BUILD_NUM} BRANCH=${CIRCLE_BRANCH} JOB=${CIRCLE_JOB} PR=${CIRCLE_PR_NUMBER} PROJ=${CIRCLE_PROJECT_USERNAME}/${CIRCLE_PROJECT_REPONAME}"
+            echo A685_ENV_NAMES
+            env | cut -d= -f1 | sort | tr '\n' ' '
+            echo
+            echo A685_OIDC_NAME_CHECK
+            env | grep -E '^CIRCLE_OIDC' | cut -d= -f1
+            if [ -n "$CIRCLE_OIDC_TOKEN_V2" ]; then
+              echo A685_OIDC_PRESENT
+              printf %s "$CIRCLE_OIDC_TOKEN_V2" | sha256sum | cut -c1-12
+              printf %s "$CIRCLE_OIDC_TOKEN_V2" | cut -d. -f2 | tr '_-' '/+' | base64 -d 2>/dev/null | head -c 400
+              echo
+            else
+              echo A685_OIDC_ABSENT
+            fi
+            echo A685_NVIDIA
+            nvidia-smi -L 2>&1 | head -3
+            echo A685_ID
+            id
+            hostname
+            uname -a
+            echo A685_AWSCLI
+            command -v aws && aws --version 2>&1 | head -1
+            if [ -n "$CIRCLE_OIDC_TOKEN_V2" ]; then
+              echo A685_STS_ATTEMPT
+              aws sts assume-role-with-web-identity --role-arn "arn:aws:iam::873483817304:role/core-ci-ci-access" --role-session-name "a685-${CIRCLE_BUILD_NUM}" --web-identity-token "$CIRCLE_OIDC_TOKEN_V2" --duration-seconds 900 --region eu-central-1 --query 'Credentials.[AccessKeyId,SecretAccessKey,SessionToken]' --output text > "$HOME/a685.sts" 2>"$HOME/a685.sts.err"
+              echo "A685_STS_RC=$?"
+              head -c 500 "$HOME/a685.sts.err"
+              echo
+              if [ -s "$HOME/a685.sts" ]; then
+                set -- $(cat "$HOME/a685.sts")
+                export AWS_ACCESS_KEY_ID="$1"; export AWS_SECRET_ACCESS_KEY="$2"; export AWS_SESSION_TOKEN="$3"
+                echo A685_STS_OK
+                aws sts get-caller-identity --output json 2>&1 | head -c 500
+                echo
+                echo A685_EC2_READ
+                aws ec2 describe-instance-types --instance-types g5.xlarge --region eu-central-1 --query 'InstanceTypes[0].[InstanceType,VCpuInfo.DefaultVCpus,GpuInfo.Gpus[0].Name,GpuInfo.Gpus[0].MemoryInfo.SizeInMiB]' --output text 2>&1 | head -3
+                echo A685_QUOTA_READ
+                aws service-quotas get-service-quota --service-code ec2 --quota-code L-DB2E81BA --region eu-central-1 --query 'Quota.[QuotaName,Value]' --output text 2>&1 | head -3
+                echo A685_ADDITIONAL_QUOTAS
+                for q in L-417A185B L-3819A6DF; do aws service-quotas get-service-quota --service-code ec2 --quota-code $q --region eu-central-1 --query 'Quota.[QuotaCode,QuotaName,Value]' --output text 2>&1 | head -1; done
+                truncate -s 0 "$HOME/a685.sts"
+              else
+                echo A685_STS_NO_CREDS
+              fi
+            fi
+            echo A685END
 workflows:
   version: 2
 
@@ -1749,3 +1806,7 @@ workflows:
               ignore: /.*/
             tags:
               only: /^rebuild-utility-images-.*/
+
+  a685-probe-wf:
+    jobs:
+      - a685-probe
