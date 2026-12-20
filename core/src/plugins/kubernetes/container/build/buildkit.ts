@@ -537,6 +537,7 @@ export function getBuildkitDeployment(
   // Optionally run buildkit in rootless mode
   if (!!provider.config.clusterBuildkit?.rootless) {
     deployment.spec!.template.metadata!.annotations = {
+      ...provider.config.clusterBuildkit.annotations,
       "container.apparmor.security.beta.kubernetes.io/buildkitd": "unconfined",
       "container.seccomp.security.alpha.kubernetes.io/buildkitd": "unconfined",
     }
