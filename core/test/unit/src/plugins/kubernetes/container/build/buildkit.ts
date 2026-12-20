@@ -190,6 +190,29 @@ describe("buildkit build", () => {
       expect(result.spec.template.metadata?.annotations).eql(provider.config.clusterBuildkit.annotations)
     })
 
+    it("should keep the configured annotations on the Pod in rootless mode", () => {
+      const rootlessProvider = {
+        ...provider,
+        config: {
+          ...provider.config,
+          clusterBuildkit: {
+            cache: [],
+            rootless: true,
+            annotations: {
+              buildkitAnnotation: "is-there",
+            },
+          },
+        },
+      }
+      const result = getBuildkitDeployment(rootlessProvider, "authSecretName", [{ name: "imagePullSecretName" }])
+      expect(result.metadata.annotations).eql({ buildkitAnnotation: "is-there" })
+      expect(result.spec.template.metadata?.annotations).eql({
+        "buildkitAnnotation": "is-there",
+        "container.apparmor.security.beta.kubernetes.io/buildkitd": "unconfined",
+        "container.seccomp.security.alpha.kubernetes.io/buildkitd": "unconfined",
+      })
+    })
+
     it("should use a custom container registry if set by user", () => {
       const providerWithCustomRegistry = {
         ...provider,
